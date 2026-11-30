@@ -12,6 +12,7 @@ import os
 import shutil
 import struct
 import sys
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.join(HERE, "kitten.png")
@@ -23,13 +24,22 @@ MAX_DIMENSION = 1024
 
 
 def png_dimensions(path):
-    """Return (width, height) of a PNG file, verifying its signature."""
+    """Return (width, height) of a PNG file, verifying its signature,
+    the IHDR chunk length, and the IHDR chunk's CRC."""
     with open(path, "rb") as handle:
         header = handle.read(33)
     if len(header) < 33 or header[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError("not a PNG file: bad signature")
+    length = struct.unpack(">I", header[8:12])[0]
+    if length != 13:
+        raise ValueError("not a PNG file: IHDR chunk length is %d, not 13"
+                         % length)
     if header[12:16] != b"IHDR":
         raise ValueError("not a PNG file: missing IHDR chunk")
+    stored_crc = struct.unpack(">I", header[29:33])[0]
+    actual_crc = zlib.crc32(header[12:29]) & 0xFFFFFFFF
+    if actual_crc != stored_crc:
+        raise ValueError("not a PNG file: IHDR chunk CRC mismatch")
     width, height = struct.unpack(">II", header[16:24])
     return width, height
 
